@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FairScreen — Bias-Aware AI Resume Screening &amp; Interview Readiness Platform</title>
+  <meta name="description" content="Frontend prototype for a transparent, bias-aware, human-supervised AI resume screening and interview readiness platform. Dept. of IT, J D College of Engineering and Management, Nagpur." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" aria-live="polite"></div>
+  <div id="inspector-root"></div>
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-stack" aria-live="assertive" aria-atomic="true"></div>
+
+  <!-- Ordered classic scripts so app works seamlessly offline over both file:// and http:// -->
+  <script src="js/data.js"></script>
+  <script src="js/nlp.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
