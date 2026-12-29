@@ -49,17 +49,23 @@
 ```powershell
 python -m pytest -v
 ```
-Verified **10 / 10 passing tests** covering:
-- Health & stack endpoint (`/api/health`)
+Verified **14 / 14 passing tests** (`python -m pytest -v`) covering:
+- Health & stack endpoint (`/api/health`) + inline SVG favicon (`/favicon.ico` `204`)
 - RBAC authentication (`401` unauthenticated, `403` candidate blocked from recruiter/ML/audit routes)
 - Server-side **Blind Mode** redaction (real names/emails never leave server until logged Reveal!)
-- Direct identifier masking (`NAME`, `EMAIL`, `PHONE`, `DOB`, `AGE`, `GENDER`, `PRONOUNS`, `HOSTEL`, `ACCOMMODATION`) & proxy warnings
+- Direct identifier masking & indirect proxy warnings
 - JD biased-language detector (overlap-safe) & 1-click neutralizer
 - Real binary **PDF (`PyMuPDF`)** & **DOCX (`python-docx`)** extraction + multipart upload
 - Appeal submission & recruiter resolution + STAR interview rubric persistence
 - Mandatory justification note on human overrides + CSV / JSON audit exports
-- Baseline ML benchmark (`Logistic Regression`, `SVM`, `Random Forest`) & Fairness Audit (`DPD`, `DIR`, `EOD`)
+- Baseline ML benchmark (`Logistic Regression`: `88.3%` Acc / `82.1%` F1, `Linear SVM`: `90.0%` Acc / `85.0%` F1, `Random Forest`: `85.0%` Acc / `78.0%` F1) & Fairness Audit (`DPD`, `DIR`, `EOD`)
 - New candidate account registration with hashed passwords
+- Localhost CORS preflight (`:5500`) & cloud origin env (`FAIRSCREEN_ALLOWED_ORIGINS`)
+- Full JD CRUD (`DELETE /api/jobs/<id>` with last-JD guard)
+- Controlled retention expiry cleanup (`purge_expired_resumes()`)
+
+### Optional Cloud Deployment (Render / Railway)
+Ready-to-use `Procfile` and `render.yaml` are included. Set `FAIRSCREEN_ALLOWED_ORIGINS=https://meharnimaje-cell.github.io` on the host, then paste the deployed backend URL inside the frontend's **Connect Backend ⚙** modal!
 
 ---
 
