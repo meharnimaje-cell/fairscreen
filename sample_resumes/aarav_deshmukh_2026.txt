@@ -1,0 +1,26 @@
+Name: Aarav Deshmukh
+Email: aarav.deshmukh26@example.com
+Phone: +91 98234 55102
+Gender: Male (he/him) | Age: 21 | DOB: 14/05/2005
+Address: 42 Dharampeth, Nagpur, Maharashtra 440010
+LinkedIn: linkedin.com/in/aarav-deshmukh-photo
+
+EDUCATION
+B.Tech in Information Technology, J D College of Engineering and Management, Nagpur (Expected 2026) - CGPA: 8.6/10
+Higher Secondary (HSC), Maharashtra State Board - 89%
+
+SKILLS
+Python, SQL, PostgreSQL, REST API, Git, GitHub, Data Structures, Algorithms, Flask, HTML, CSS, JavaScript, Agile, Unit Testing (pytest)
+
+PROJECTS
+Student Placement Portal (Flask & PostgreSQL)
+- Built REST API endpoints in Python Flask for resume upload, role-based access, and query filtering with SQL joins.
+- Wrote automated Unit Testing suites using pytest covering 85% of backend routes; managed branches with Git.
+
+Library Issue Tracker (DSA Mini-Project)
+- Implemented search, trie autocomplete, and priority queue waitlists using core Data Structures in Python.
+
+EXPERIENCE
+Software Engineering Intern, Vidarbha Tech Labs (May 2025 - Jul 2025)
+- Developed JSON API integration modules in Python and optimized SQL reporting queries, reducing load time by 34%.
+- Collaborated in 2-week Agile sprints and participated in code reviews via Git.
