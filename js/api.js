@@ -1,13 +1,17 @@
 /* ==========================================================================
-   FairScreen — REST API Client (Auto-detects Flask backend vs Offline Mode)
-   When served over http:// by Flask (app.py), connects live to SQLite + ML.
-   When opened over file:// or GitHub Pages, returns offline cleanly.
+   FairScreen — REST API Client (Same-Origin + Localhost Live Server + Custom URL)
+   - On http://127.0.0.1:5000 (served by Flask): uses same-origin "" automatically
+   - On VS Code Live Server (e.g. :5500) or localhost: probes http://127.0.0.1:5000
+   - Custom deployed URL (e.g. Render/Railway) can be configured via Connect modal
+   - On file:// or GitHub Pages without a custom URL: cleanly stays Offline Demo
    ========================================================================== */
 (function (global) {
   "use strict";
 
   const TOKEN_KEY = "fairscreen_api_token_v1";
-  let backendInfo = null; // null = offline/demo, object = connected Flask metadata
+  const BASE_KEY = "fairscreen_api_base_v1";
+  let backendInfo = null;
+  let apiBase = "";
 
   function getToken() {
     try { return sessionStorage.getItem(TOKEN_KEY) || ""; } catch (_) { return ""; }
@@ -20,8 +24,29 @@
     } catch (_) {}
   }
 
+  function getSavedBase() {
+    try { return (localStorage.getItem(BASE_KEY) || "").trim().replace(/\/+$/, ""); } catch (_) { return ""; }
+  }
+
+  function setBaseUrl(url) {
+    const clean = String(url || "").trim().replace(/\/+$/, "");
+    apiBase = clean;
+    try {
+      if (clean) localStorage.setItem(BASE_KEY, clean);
+      else localStorage.removeItem(BASE_KEY);
+    } catch (_) {}
+  }
+
+  function getBaseUrl() {
+    return apiBase;
+  }
+
+  function buildUrl(path) {
+    return (apiBase || "") + path;
+  }
+
   async function request(path, options) {
-    const opts = Object.assign({ credentials: "same-origin" }, options || {});
+    const opts = Object.assign({ credentials: apiBase ? "omit" : "same-origin" }, options || {});
     opts.headers = Object.assign({}, opts.headers || {});
     const tok = getToken();
     if (tok) opts.headers["Authorization"] = "Bearer " + tok;
@@ -29,7 +54,7 @@
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(opts.body);
     }
-    const resp = await fetch(path, opts);
+    const resp = await fetch(buildUrl(path), opts);
     const contentType = resp.headers.get("content-type") || "";
     const data = contentType.includes("application/json") ? await resp.json() : await resp.text();
     if (!resp.ok) {
@@ -41,30 +66,46 @@
     return data;
   }
 
-  async function detectBackend() {
-    if (global.location.protocol === "file:") {
-      backendInfo = null;
-      return null;
-    }
-    if (global.location.hostname.endsWith("github.io")) {
-      backendInfo = null;
-      return null;
-    }
+  async function probeBase(baseUrl, timeoutMs) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1600);
-      const resp = await fetch("/api/health", { signal: controller.signal });
+      const timer = setTimeout(() => controller.abort(), timeoutMs || 1500);
+      const resp = await fetch((baseUrl || "") + "/api/health", { signal: controller.signal });
       clearTimeout(timer);
       if (resp.ok) {
         const json = await resp.json();
         if (json && json.mode === "flask-backend") {
-          backendInfo = json;
           return json;
         }
       }
-    } catch (_) {
-      backendInfo = null;
+    } catch (_) {}
+    return null;
+  }
+
+  async function detectBackend() {
+    const saved = getSavedBase();
+    const candidates = [];
+
+    if (saved) candidates.push(saved);
+
+    if (global.location.protocol !== "file:" && !global.location.hostname.endsWith("github.io")) {
+      candidates.push(""); // same-origin first (Flask serving frontend)
     }
+
+    const isLocalHost = global.location.hostname === "127.0.0.1" || global.location.hostname === "localhost";
+    if (isLocalHost && global.location.port !== "5000") {
+      candidates.push("http://127.0.0.1:5000"); // VS Code Live Server / alt local port
+    }
+
+    for (const cand of candidates) {
+      const info = await probeBase(cand, 1600);
+      if (info) {
+        apiBase = cand;
+        backendInfo = info;
+        return info;
+      }
+    }
+    backendInfo = null;
     return null;
   }
 
@@ -109,9 +150,15 @@
   function createJob(payload) { return request("/api/jobs", { method: "POST", body: payload }); }
   function updateJob(jobId, description) { return request("/api/jobs/" + encodeURIComponent(jobId), { method: "PUT", body: { description } }); }
   function updateSettings(payload) { return request("/api/recruiter/settings", { method: "PUT", body: payload }); }
+  function getRecruiterQueue(jobId, mode) {
+    return request("/api/recruiter/queue?jobId=" + encodeURIComponent(jobId || "") + "&mode=" + encodeURIComponent(mode || ""));
+  }
   function revealIdentity(cid) { return request("/api/recruiter/candidates/" + encodeURIComponent(cid) + "/reveal", { method: "POST" }); }
   function saveDecision(cid, decision, note) { return request("/api/recruiter/candidates/" + encodeURIComponent(cid) + "/decision", { method: "POST", body: { decision, note } }); }
   function resolveAppeal(aid, resolutionNote) { return request("/api/recruiter/appeals/" + encodeURIComponent(aid) + "/resolve", { method: "POST", body: { resolutionNote } }); }
+  function getFairnessAudit(jobId, threshold, mode) {
+    return request(`/api/fairness/audit?jobId=${encodeURIComponent(jobId || "")}&threshold=${encodeURIComponent(threshold || 68)}&mode=${encodeURIComponent(mode || "")}`);
+  }
   function fairnessSignoff() { return request("/api/fairness/signoff", { method: "POST" }); }
   function getMlBenchmark() { return request("/api/ml/benchmark"); }
   function resetDemo() { return request("/api/admin/reset-demo", { method: "POST" }); }
@@ -120,6 +167,9 @@
 
   global.FairScreenAPI = {
     detectBackend,
+    probeBase,
+    setBaseUrl,
+    getBaseUrl,
     isConnected,
     getBackendInfo,
     getToken,
@@ -139,9 +189,11 @@
     createJob,
     updateJob,
     updateSettings,
+    getRecruiterQueue,
     revealIdentity,
     saveDecision,
     resolveAppeal,
+    getFairnessAudit,
     fairnessSignoff,
     getMlBenchmark,
     resetDemo,
