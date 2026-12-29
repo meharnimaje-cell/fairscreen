@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -154,7 +155,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         origin = request.headers.get("Origin", "")
-        if origin and re.fullmatch(r"https?://(?:127\.0\.0\.1|localhost)(?::\d+)?", origin):
+        allowed_extra = {o.strip().rstrip("/") for o in os.environ.get("FAIRSCREEN_ALLOWED_ORIGINS", "").split(",") if o.strip()}
+        is_local_origin = bool(origin and re.fullmatch(r"https?://(?:127\.0\.0\.1|localhost)(?::\d+)?", origin))
+        if origin and (is_local_origin or origin.rstrip("/") in allowed_extra):
             resp.headers["Access-Control-Allow-Origin"] = origin
             resp.headers["Access-Control-Allow-Credentials"] = "true"
             resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
@@ -180,6 +183,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.get("/js/<path:filename>")
     def serve_js(filename: str) -> Any:
         return send_from_directory(str(config.BASE_DIR / "js"), filename)
+
+    @app.get("/favicon.ico")
+    def favicon() -> Any:
+        return Response(status=204)
 
     # ------------------------------------------------------------------
     # Health & Auth
@@ -657,6 +664,24 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         analysis = analyze_job_description(desc, existing["title"])
         add_audit_log(user["display_name"], "Recruiter", "JD Updated", job_id, f"Updated JD wording; neutrality score now {analysis['neutralityScore']}%.")
         return jsonify({"job": _fetch_job(job_id), "analysis": analysis})
+
+    @app.delete("/api/jobs/<job_id>")
+    @require_role("recruiter")
+    def api_delete_job(job_id: str) -> Any:
+        user = g.current_user
+        jobs = _fetch_all_jobs()
+        if len(jobs) <= 1:
+            return jsonify({"error": "Cannot delete the last remaining job description."}), 400
+        existing = _fetch_job(job_id)
+        if not existing:
+            return jsonify({"error": "Job not found."}), 404
+        with get_conn() as conn:
+            conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+        remaining = _fetch_all_jobs()
+        if get_setting("active_job_id", "") == job_id and remaining:
+            set_setting("active_job_id", remaining[0]["id"])
+        add_audit_log(user["display_name"], "Recruiter", "JD Deleted", job_id, f'Removed role "{existing["title"]}".')
+        return jsonify({"ok": True, "activeJobId": get_setting("active_job_id", remaining[0]["id"])})
 
     # ------------------------------------------------------------------
     # Recruiter Settings, Queue, Overrides, Fairness & ML Benchmark
