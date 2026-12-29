@@ -189,11 +189,63 @@
     `).join("");
   }
 
+  /* ML Baseline Classifiers Grouped Chart (Accuracy vs F1-Score) */
+  function renderMlComparisonChart(models) {
+    const leftX = 48;
+    const baseY = 152;
+    const chartH = 122;
+    const usableW = 400;
+    const slotW = usableW / Math.max(1, models.length);
+
+    const grid = [0, 25, 50, 75, 100].map((v) => {
+      const y = baseY - (v / 100) * chartH;
+      return `
+        <line x1="${leftX}" y1="${y}" x2="${leftX + usableW}" y2="${y}" stroke="${v === 0 ? "#cbd5e1" : "#e2e8f0"}" stroke-width="${v === 0 ? 1.5 : 1}" ${v === 0 ? "" : 'stroke-dasharray="4 4"'}></line>
+        <text x="${leftX - 8}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="#64748b">${v}%</text>
+      `;
+    }).join("");
+
+    const bars = models.map((m, i) => {
+      const cx = leftX + i * slotW + slotW / 2;
+      const bw = Math.min(34, slotW * 0.28);
+      const aH = Math.max(2, (m.accuracy / 100) * chartH);
+      const fH = Math.max(2, (m.f1 / 100) * chartH);
+      const shortName = m.model.replace(" (RBF)", "").replace(" (Depth-2 Ensemble)", "").replace(" (Stump Ensemble)", "").replace("Support Vector Machine", "SVM");
+      return `
+        <g>
+          <rect x="${cx - bw - 3}" y="${baseY - aH}" width="${bw}" height="${aH}" rx="5" fill="#0f2744">
+            <title>${esc(m.model)} Accuracy: ${m.accuracy}%</title>
+          </rect>
+          <text x="${cx - bw / 2 - 3}" y="${baseY - aH - 6}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f2744">${m.accuracy}%</text>
+          <rect x="${cx + 3}" y="${baseY - fH}" width="${bw}" height="${fH}" rx="5" fill="#0d9488">
+            <title>${esc(m.model)} F1-Score: ${m.f1}%</title>
+          </rect>
+          <text x="${cx + bw / 2 + 3}" y="${baseY - fH - 6}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f766e">${m.f1}%</text>
+          <text x="${cx}" y="${baseY + 18}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f2744">${esc(shortName)}</text>
+        </g>
+      `;
+    }).join("");
+
+    return `
+      <div class="chart-wrap">
+        <svg viewBox="0 0 468 188" role="img" aria-label="ML baseline classifier Accuracy and F1-Score chart">
+          ${grid}
+          ${bars}
+        </svg>
+        <div class="chart-legend">
+          <span class="legend-item"><span class="legend-swatch" style="background:#0f2744"></span>Accuracy</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#0d9488"></span>F1-Score</span>
+        </div>
+      </div>
+    `;
+  }
+
   global.FairScreenCharts = {
     renderGauge,
     renderContributionChart,
     renderDistributionChart,
     renderFairnessGroupChart,
-    renderModeCompareBars
+    renderModeCompareBars,
+    renderMlComparisonChart
   };
 })(window);
