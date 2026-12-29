@@ -218,6 +218,7 @@ def test_ml_benchmark_and_fairness_audit():
     bench = run_ml_baseline_benchmark()
     assert len(bench["models"]) == 3
     assert all(m["accuracy"] >= 70.0 for m in bench["models"])
+    assert all(m["f1"] >= 60.0 for m in bench["models"])
 
     sample_scored = [
         {"candidate": {"auditGroup": "Group A", "qualifiedBenchmark": True}, "match": {"weightedScore": 80, "keywordScore": 80}},
@@ -239,3 +240,54 @@ def test_register_new_candidate(client):
     me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {tok}"})
     assert me.status_code == 200
     assert me.get_json()["user"]["role"] == "candidate"
+
+
+def test_cors_preflight_and_cloud_origin(client, monkeypatch):
+    monkeypatch.setenv("FAIRSCREEN_ALLOWED_ORIGINS", "https://meharnimaje-cell.github.io")
+    pre = client.options("/api/health", headers={"Origin": "http://127.0.0.1:5500"})
+    assert pre.status_code == 204
+    assert pre.headers.get("Access-Control-Allow-Origin") == "http://127.0.0.1:5500"
+
+    cloud = client.get("/api/health", headers={"Origin": "https://meharnimaje-cell.github.io"})
+    assert cloud.status_code == 200
+    assert cloud.headers.get("Access-Control-Allow-Origin") == "https://meharnimaje-cell.github.io"
+
+
+def test_job_crud_and_last_job_guard(client):
+    tok = _login(client, "recruiter@fairscreen.demo", "FairAdmin@2026")
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    created = client.post(
+        "/api/jobs",
+        json={"title": "QA Intern", "location": "Nagpur", "requiredSkills": "Python, Unit Testing", "description": "Test web apps."},
+        headers=headers,
+    )
+    assert created.status_code == 201
+    jid = created.get_json()["job"]["id"]
+
+    deleted = client.delete(f"/api/jobs/{jid}", headers=headers)
+    assert deleted.status_code == 200
+
+    # Cannot delete the last remaining job
+    all_jobs = client.get("/api/jobs", headers=headers).get_json()["jobs"]
+    for j in all_jobs[:-1]:
+        assert client.delete(f"/api/jobs/{j['id']}", headers=headers).status_code == 200
+    blocked = client.delete(f"/api/jobs/{all_jobs[-1]['id']}", headers=headers)
+    assert blocked.status_code == 400
+
+
+def test_retention_purge_deletes_expired_resumes(client):
+    from backend.database import get_conn, purge_expired_resumes
+
+    with get_conn() as conn:
+        conn.execute("UPDATE candidates SET retention_expires_at = '2020-01-01T00:00:00Z' WHERE id = 'CAND-1045'")
+    removed = purge_expired_resumes()
+    assert removed >= 1
+    with get_conn() as conn:
+        row = conn.execute("SELECT raw_text FROM candidates WHERE id = 'CAND-1045'").fetchone()
+    assert row["raw_text"] == ""
+
+
+def test_favicon_no_404(client):
+    r = client.get("/favicon.ico")
+    assert r.status_code == 204
