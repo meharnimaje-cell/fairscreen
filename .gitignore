@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.db
+*.sqlite3
+instance/
+.env
+.secret_key
+.pytest_cache/
+sample_resumes/*.pdf
+sample_resumes/*.docx
+.DS_Store
+Thumbs.db
