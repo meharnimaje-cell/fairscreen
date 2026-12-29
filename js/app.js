@@ -1652,6 +1652,9 @@
               <button type="button" class="btn btn-sm btn-primary" data-action="run-ml-benchmark" ${mlBenchmarkLoading ? "disabled" : ""}>${ICONS.sparkle} ${mlBenchmarkLoading ? "Evaluating..." : mlBenchmark ? "Refresh Metrics" : "Run ML Benchmark"}</button>
             </div>
             ${mlBenchmark ? `
+              <div class="card-body" style="padding-bottom:8px;">
+                ${Charts.renderMlComparisonChart(mlBenchmark.models)}
+              </div>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead><tr><th>Classifier</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1-Score</th><th>Status</th></tr></thead>
