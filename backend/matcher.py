@@ -273,28 +273,70 @@ def _numpy_benchmark(X_train: np.ndarray, X_test: np.ndarray, y_train: np.ndarra
         bs -= 0.12 * grad_bs
     pred_svm = ((Xte @ ws + bs) >= 0.0).astype(int)
 
-    # 3. Bagged Decision-Stump Ensemble (Random Forest baseline)
+    # 3. Bagged Depth-2 Decision Tree Ensemble (Random Forest fallback with balanced Gini splits)
+    def _gini(labels: np.ndarray) -> float:
+        if len(labels) == 0:
+            return 0.0
+        p1 = float(np.mean(labels))
+        return 2.0 * p1 * (1.0 - p1)
+
+    def _best_split(X_sub: np.ndarray, y_sub: np.ndarray, feat_ids: np.ndarray) -> tuple[int, float, float]:
+        best_f, best_t, best_gain = int(feat_ids[0]), 0.5, -1.0
+        parent_g = _gini(y_sub)
+        n = len(y_sub)
+        for f in feat_ids:
+            col = X_sub[:, f]
+            for thr in np.quantile(col, [0.2, 0.35, 0.5, 0.65, 0.8]):
+                left_mask = col < thr
+                right_mask = ~left_mask
+                if left_mask.sum() < 3 or right_mask.sum() < 3:
+                    continue
+                gain = parent_g - (left_mask.sum() / n) * _gini(y_sub[left_mask]) - (right_mask.sum() / n) * _gini(y_sub[right_mask])
+                if gain > best_gain:
+                    best_gain = gain
+                    best_f = int(f)
+                    best_t = float(thr)
+        return best_f, best_t, best_gain
+
     rng = np.random.default_rng(7)
-    votes = np.zeros(len(X_test))
-    n_trees = 45
+    n_trees = 35
+    prob_sum = np.zeros(len(X_test))
+    n_feats = X_train.shape[1]
     for _ in range(n_trees):
         idx = rng.integers(0, len(X_train), size=len(X_train))
-        feat = int(rng.integers(0, X_train.shape[1]))
-        xb, yb = X_train[idx, feat], y_train[idx]
-        best_thr, best_acc = 0.5, -1.0
-        for thr in np.linspace(float(xb.min()), float(xb.max()), 15):
-            cand_pred = (xb >= thr).astype(int)
-            a = float(np.mean(cand_pred == yb))
-            if a > best_acc:
-                best_acc = a
-                best_thr = float(thr)
-        votes += (X_test[:, feat] >= best_thr).astype(int)
-    pred_rf = (votes >= (n_trees / 2.0)).astype(int)
+        Xb, yb = X_train[idx], y_train[idx]
+        f_root = rng.choice(n_feats, size=3, replace=False)
+        rf_i, rt_t, _ = _best_split(Xb, yb, f_root)
+        l_mask = Xb[:, rf_i] < rt_t
+        r_mask = ~l_mask
+        # Depth-2 splits
+        f_l = rng.choice(n_feats, size=3, replace=False)
+        f_r = rng.choice(n_feats, size=3, replace=False)
+        lf, lt, lg = _best_split(Xb[l_mask], yb[l_mask], f_l) if l_mask.sum() >= 8 else (0, 0.5, -1.0)
+        rf2, rt2, rg = _best_split(Xb[r_mask], yb[r_mask], f_r) if r_mask.sum() >= 8 else (0, 0.5, -1.0)
+
+        def _leaf_prob(arr: np.ndarray, fallback: float) -> float:
+            return float(np.mean(arr)) if len(arr) > 0 else fallback
+
+        base_p = float(np.mean(yb))
+        p_ll = _leaf_prob(yb[l_mask & (Xb[:, lf] < lt)], base_p) if lg > 0 else _leaf_prob(yb[l_mask], base_p)
+        p_lr = _leaf_prob(yb[l_mask & (Xb[:, lf] >= lt)], base_p) if lg > 0 else _leaf_prob(yb[l_mask], base_p)
+        p_rl = _leaf_prob(yb[r_mask & (Xb[:, rf2] < rt2)], base_p) if rg > 0 else _leaf_prob(yb[r_mask], base_p)
+        p_rr = _leaf_prob(yb[r_mask & (Xb[:, rf2] >= rt2)], base_p) if rg > 0 else _leaf_prob(yb[r_mask], base_p)
+
+        for row_i in range(len(X_test)):
+            x = X_test[row_i]
+            if x[rf_i] < rt_t:
+                prob_sum[row_i] += p_ll if (lg > 0 and x[lf] < lt) else p_lr
+            else:
+                prob_sum[row_i] += p_rl if (rg > 0 and x[rf2] < rt2) else p_rr
+
+    pred_rf = ((prob_sum / n_trees) >= 0.5).astype(int)
 
     return [
         {"model": "Logistic Regression", **_metrics(y_test, pred_lr)},
         {"model": "Linear SVM", **_metrics(y_test, pred_svm)},
-        {"model": "Random Forest (Stump Ensemble)", **_metrics(y_test, pred_rf)},
+        {"model": "Random Forest (Depth-2 Ensemble)", **_metrics(y_test, pred_rf)},
     ]
 
 
