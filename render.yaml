@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: fairscreen-api
+    runtime: python
+    buildCommand: pip install -r requirements.txt gunicorn
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 2
+    envVars:
+      - key: FAIRSCREEN_ALLOWED_ORIGINS
+        value: https://meharnimaje-cell.github.io
+      - key: FAIRSCREEN_SECRET_KEY
+        generateValue: true
