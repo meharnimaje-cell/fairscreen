@@ -1,0 +1,27 @@
+Sneha Patil
+sneha.patil.it@example.edu | +91 97654 22018
+Pronouns: she/her | Marital Status: Single
+City: Amravati, Maharashtra | Girls Hostel Block B
+Photo: profile_photo_attached.jpg
+
+EDUCATION
+Bachelor of Technology in Computer Science & IT, Graduation 2026 - CGPA: 8.9/10
+
+TECHNICAL COMPETENCIES
+Programming: Python, JS, Relational Databases, MySQL, sqlite3
+Web & APIs: Django, RESTful web services, HTML5, CSS3, React.js, UI Accessibility
+Data & Testing: Pandas, numpy, descriptive analytics, Automated Testing, Version Control (GitHub)
+Leadership: Coordinator, Women in Tech Coding Circle
+
+PROJECTS
+Campus Fairness Analytics Dashboard
+- Designed RESTful web services with Django and relational databases (MySQL) to inspect placement metrics.
+- Built visual analytics dashboards using Pandas and numpy, producing clear data visualization summaries.
+- Added automated testing checks and structured GitHub pull-request reviews.
+
+Responsive Quiz & Practice Web App
+- Created mobile-friendly frontend screens using HTML5, CSS3, JS, and React.js components.
+
+EXPERIENCE
+Student Teaching Assistant - Data Structures & Algorithms Lab (Aug 2025 - Dec 2025)
+- Mentored 45 junior students in Python problem solving, complexity analysis, and debugging relational database queries.
