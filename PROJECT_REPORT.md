@@ -104,7 +104,7 @@ erDiagram
 | `GET` | `/api/candidate/match` | Candidate | Explainable job-fit score + evidence snippets |
 | `POST` | `/api/candidate/appeals` | Candidate | Submit parsing correction / appeal |
 | `POST` | `/api/interview/evaluate` | Auth | Score practice answer (STAR + concepts) & persist |
-| `GET` / `POST` / `PUT` | `/api/jobs`, `/api/jobs/<id>` | Auth / Recruiter | Job description CRUD |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/jobs`, `/api/jobs/<id>` | Auth / Recruiter | Full Job Description CRUD (guards last JD) |
 | `POST` | `/api/jobs/analyze` | Auth | Biased wording audit + optional neutral rewrite |
 | `PUT` | `/api/recruiter/settings` | Recruiter | Persist cutoff, weights, scoring mode & blind mode |
 | `GET` | `/api/recruiter/queue` | Recruiter | Server-side blind-masked candidate queue |
@@ -138,7 +138,14 @@ erDiagram
 
 ## 6. Automated Testing Results (`pytest`)
 Command: `python -m pytest -v`  
-Result: **`10 passed in 10.00s`** (functional, RBAC, blind mode redaction, PDF/DOCX extraction, masking, JD bias overlap check, appeals, override justification, exports, ML benchmark, fairness audit, registration).
+Result: **`14 passed in 14.93s`** (functional, RBAC, blind mode redaction, PDF/DOCX extraction, masking, JD bias overlap check, appeals, override justification, exports, ML benchmark, fairness audit, registration, CORS preflight & cloud origins, JD CRUD + last-JD guard, retention purge, favicon 204).
+
+### Baseline ML Evaluation (Synthetic `n=240`, Zero Protected Features)
+| Classifier | Accuracy | Precision | Recall | F1-Score |
+|---|---:|---:|---:|---:|
+| Logistic Regression | 88.3% | 88.9% | 76.2% | 82.1% |
+| Linear SVM *(Top F1)* | **90.0%** | **89.5%** | **81.0%** | **85.0%** |
+| Random Forest (Depth-2 Ensemble) | 85.0% | 80.0% | 76.2% | 78.0% |
 
 ---
 
