@@ -141,12 +141,25 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     # Cache ML benchmark once computed (deterministic seed=42)
     ml_cache: dict[str, Any] = {}
 
+    @app.before_request
+    def _handle_preflight() -> Any:
+        if request.method == "OPTIONS" and request.path.startswith("/api/"):
+            return Response(status=204)
+        return None
+
     @app.after_request
     def _security_headers(resp: Response) -> Response:
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "SAMEORIGIN"
         resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        origin = request.headers.get("Origin", "")
+        if origin and re.fullmatch(r"https?://(?:127\.0\.0\.1|localhost)(?::\d+)?", origin):
+            resp.headers["Access-Control-Allow-Origin"] = origin
+            resp.headers["Access-Control-Allow-Credentials"] = "true"
+            resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+            resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+            resp.headers["Vary"] = "Origin"
         return resp
 
     @app.errorhandler(RequestEntityTooLarge)
