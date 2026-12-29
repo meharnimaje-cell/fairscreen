@@ -15,6 +15,7 @@
   let backendReady = false;
   let mlBenchmark = null;
   let mlBenchmarkLoading = false;
+  let serverData = { parsed: null, match: null, queue: null, queueKey: "" };
 
   /* Compact crisp inline SVG icon set (zero CDN dependency) */
   const ICONS = {
@@ -170,6 +171,10 @@
   function getScoredCandidates(job, modeOverride) {
     const targetJob = job || getActiveJob();
     const mode = modeOverride || state.scoringMode;
+    const key = `${targetJob.id}|${mode}|${state.weights.skills}-${state.weights.projects}-${state.weights.experience}-${state.weights.education}`;
+    if (backendReady && serverData.queue && serverData.queueKey === key) {
+      return serverData.queue;
+    }
     return state.candidates
       .map((cand) => {
         const parsed = NLP.parseResume(cand.rawText);
@@ -182,6 +187,9 @@
   function getCandidateParsedAndMatch() {
     const hasResume = Boolean(state.candidateRawText && state.candidateRawText.trim().length > 20);
     if (!hasResume) return { parsed: null, match: null };
+    if (backendReady && serverData.parsed && serverData.match) {
+      return { parsed: serverData.parsed, match: serverData.match };
+    }
     const parsed = NLP.parseResume(state.candidateRawText);
     const match = NLP.evaluateMatch(parsed, getActiveJob(), state.weights, "bias_aware");
     return { parsed, match };
@@ -406,7 +414,7 @@
             </div>
 
             <div class="auth-links">
-              <span class="text-xs text-muted mono">v: ${esc(backendReady ? (API.getBackendInfo().modelVersion || PROJECT_INFO.modelVersion) : PROJECT_INFO.modelVersion)}</span>
+              <a href="#" class="text-xs fw-600" data-action="open-backend-modal">${backendReady ? "Backend Connected ⚙" : "Connect Backend ⚙"}</a>
               <a href="#" class="text-xs fw-600" data-action="open-public-about">View Architecture, Team &amp; References →</a>
             </div>
           </div>
@@ -813,7 +821,7 @@
                 <h3>Feature Contribution Breakdown (Why this score?)</h3>
                 <p>Current criteria weights: Skills ${state.weights.skills}% · Projects ${state.weights.projects}% · Exp ${state.weights.experience}% · Edu ${state.weights.education}%</p>
               </div>
-              <span class="badge badge-teal">Zero Protected Traits</span>
+              <span class="badge ${match.engine ? "badge-blue" : "badge-teal"}">${match.engine ? "Server: " + esc(match.engine) : "Zero Protected Traits"}</span>
             </div>
             <div class="card-body">
               ${Charts.renderContributionChart(match.contributions)}
@@ -2121,7 +2129,7 @@
             </div>
 
             <div class="topbar-right">
-              <span class="badge ${backendReady ? "badge-teal" : "badge-neutral"} hide-mobile" title="${backendReady ? "Connected to Flask + SQLite + PyMuPDF + python-docx" : "Running offline in browser"}">${backendReady ? "Live Backend" : "Offline Demo"}</span>
+              <button type="button" class="badge ${backendReady ? "badge-teal" : "badge-neutral"} hide-mobile" style="cursor:pointer;" data-action="open-backend-modal" title="${backendReady ? "Click to inspect Flask backend connection" : "Click to connect Flask backend URL"}">${backendReady ? "● Live Backend" : "○ Offline Demo"}</button>
               <span class="status-dot-pill hide-mobile" title="Final decisions remain with human recruiters">
                 <span class="status-dot"></span> Decision Support Only
               </span>
@@ -2239,10 +2247,22 @@
 
     /* Range sliders & selects using change/input events */
     document.querySelectorAll('[data-action="change-job"]').forEach((el) => {
-      el.addEventListener("change", (e) => {
+      el.addEventListener("change", async (e) => {
         state.activeJobId = e.target.value;
         state.jdEditDraft = null;
-        if (backendReady && state.sessionRole === "recruiter") API.updateSettings({ activeJobId: state.activeJobId, logChange: false }).catch(() => {});
+        if (backendReady) {
+          if (state.sessionRole === "candidate") {
+            try {
+              const res = await API.getCandidateMatch(state.activeJobId);
+              if (res.parsed && res.match) { serverData.parsed = res.parsed; serverData.match = res.match; }
+            } catch (_) {}
+          } else {
+            try {
+              await API.updateSettings({ activeJobId: state.activeJobId, logChange: false });
+              await refreshServerQueue();
+            } catch (_) {}
+          }
+        }
         saveState();
         render();
       });
@@ -2273,10 +2293,12 @@
           if (out) out.textContent = Math.round((state.weights[k] / totalW) * 100) + "%";
         });
       });
-      el.addEventListener("change", (e) => {
+      el.addEventListener("change", async (e) => {
         const key = e.target.getAttribute("data-weight-key");
         state.weights[key] = Number(e.target.value);
-        if (backendReady && state.sessionRole === "recruiter") API.updateSettings({ weights: state.weights, logChange: false }).catch(() => {});
+        if (backendReady && state.sessionRole === "recruiter") {
+          try { await API.updateSettings({ weights: state.weights, logChange: false }); await refreshServerQueue(); } catch (_) {}
+        }
         saveState();
         render();
       });
@@ -2287,10 +2309,13 @@
     });
 
     document.querySelectorAll('[data-action="change-scoring-mode"]').forEach((el) => {
-      el.addEventListener("change", (e) => {
+      el.addEventListener("change", async (e) => {
         state.scoringMode = e.target.value;
-        if (backendReady && state.sessionRole === "recruiter") API.updateSettings({ scoringMode: state.scoringMode }).catch(() => {});
-        addAuditLog(state.userName, "Recruiter", "Scoring Mode Changed", state.activeJobId, `Switched scoring comparison mode to ${state.scoringMode}.`);
+        if (backendReady && state.sessionRole === "recruiter") {
+          try { await API.updateSettings({ scoringMode: state.scoringMode }); await hydrateFromBackend(); } catch (_) {}
+        } else {
+          addAuditLog(state.userName, "Recruiter", "Scoring Mode Changed", state.activeJobId, `Switched scoring comparison mode to ${state.scoringMode}.`);
+        }
         render();
       });
     });
@@ -2300,8 +2325,9 @@
         state.blindMode = e.target.checked;
         if (backendReady && state.sessionRole === "recruiter") {
           try { await API.updateSettings({ blindMode: state.blindMode }); await hydrateFromBackend(); } catch (err) { showToast(err.message, "rose"); }
+        } else {
+          addAuditLog(state.userName, "Recruiter", "Blind Mode Toggled", "Review Queue", `Blind identifier masking set to ${state.blindMode ? "ON" : "OFF"}.`);
         }
-        addAuditLog(state.userName, "Recruiter", "Blind Mode Toggled", "Review Queue", `Blind identifier masking set to ${state.blindMode ? "ON" : "OFF"}.`);
         showToast(`Blind Mode turned ${state.blindMode ? "ON (identities masked)" : "OFF (identities visible)"}`);
         render();
       });
@@ -2327,6 +2353,18 @@
     });
   }
 
+  function makeQueueKey(jobId, mode) {
+    return `${jobId}|${mode}|${state.weights.skills}-${state.weights.projects}-${state.weights.experience}-${state.weights.education}`;
+  }
+
+  async function refreshServerQueue() {
+    if (!backendReady || state.sessionRole !== "recruiter") return;
+    const res = await API.getRecruiterQueue(state.activeJobId, state.scoringMode);
+    serverData.queue = res.queue || [];
+    serverData.queueKey = makeQueueKey(state.activeJobId, state.scoringMode);
+    state.candidates = serverData.queue.map((x) => x.candidate);
+  }
+
   async function hydrateFromBackend() {
     if (!backendReady) return false;
     try {
@@ -2347,8 +2385,12 @@
         state.candidateRawText = data.candidate.rawText || "";
         state.candidateAppeals = data.candidate.appeals || [];
         state.practiceHistory = data.candidate.practiceHistory || {};
+        serverData.parsed = data.candidate.parsed || null;
+        serverData.match = data.candidate.match || null;
       }
       if (data.recruiter) {
+        serverData.queue = data.recruiter.queue || [];
+        serverData.queueKey = makeQueueKey(state.activeJobId, state.scoringMode);
         state.candidates = data.recruiter.candidates || [];
         state.auditLogs = data.recruiter.auditLogs || [];
       }
@@ -2369,6 +2411,8 @@
         const res = await API.uploadResume(file);
         state.candidateFileName = res.fileName;
         state.candidateRawText = res.rawText;
+        serverData.parsed = res.parsed || null;
+        serverData.match = res.match || null;
         state.candidateFileTypeNote = `Extracted live on Flask server via ${res.extractor}. Stored with UUID filename & retention policy (${state.retentionDays} days).`;
         showToast(`Parsed & masked via ${res.extractor}!`);
         render();
@@ -2549,7 +2593,15 @@
         state.candidateFileName = s.fileName;
         state.candidateRawText = s.text;
         state.candidateFileTypeNote = "";
-        if (backendReady) API.saveResumeText(s.fileName, s.text).catch(() => {});
+        if (backendReady) {
+          API.saveResumeText(s.fileName, s.text).then((res) => {
+            serverData.parsed = res.parsed || null;
+            serverData.match = res.match || null;
+            showToast(`Parsed & saved ${s.fileName} on Flask backend!`);
+            render();
+          }).catch((err) => showToast(err.message, "rose"));
+          break;
+        }
         addAuditLog(state.userName, "Candidate", "Sample Resume Parsed", s.fileName, "Parsed synthetic sample and masked direct personal identifiers.");
         showToast(`Loaded & masked ${s.fileName}`);
         render();
@@ -2563,7 +2615,15 @@
         state.candidateRawText = box.value;
         state.candidateFileName = "pasted_resume_text.txt";
         state.candidateFileTypeNote = "";
-        if (backendReady) API.saveResumeText(state.candidateFileName, state.candidateRawText).catch(() => {});
+        if (backendReady) {
+          API.saveResumeText(state.candidateFileName, state.candidateRawText).then((res) => {
+            serverData.parsed = res.parsed || null;
+            serverData.match = res.match || null;
+            showToast("Resume parsed & saved on Flask backend!");
+            render();
+          }).catch((err) => showToast(err.message, "rose"));
+          break;
+        }
         addAuditLog(state.userName, "Candidate", "Resume Parsed & Masked", state.candidateFileName, "Pasted resume parsed; identifiers masked.");
         showToast("Resume parsed & identifiers masked!");
         render();
@@ -2582,6 +2642,8 @@
         state.candidateRawText = "";
         state.candidateFileName = "None";
         state.candidateFileTypeNote = "";
+        serverData.parsed = null;
+        serverData.match = null;
         if (backendReady) API.deleteResume().catch(() => {});
         addAuditLog(state.userName, "Candidate", "Resume Data Deleted", "Candidate Storage", "Candidate manually exercised retention/deletion right.");
         showToast("Stored resume deleted.", "amber");
@@ -2844,8 +2906,71 @@
 
       case "set-scoring-mode":
         state.scoringMode = target.getAttribute("data-mode");
-        if (backendReady) API.updateSettings({ scoringMode: state.scoringMode }).catch(() => {});
+        if (backendReady) {
+          API.updateSettings({ scoringMode: state.scoringMode }).then(() => hydrateFromBackend()).then(() => render()).catch(() => render());
+          break;
+        }
         addAuditLog(state.userName, "Recruiter", "Scoring Mode Changed", state.activeJobId, `Fairness view switched to ${state.scoringMode}.`);
+        render();
+        break;
+
+      case "open-backend-modal": {
+        const info = API.getBackendInfo();
+        const curBase = API.getBaseUrl() || (backendReady ? window.location.origin : "http://127.0.0.1:5000");
+        openModal({
+          title: backendReady ? "Live Backend Connection Active" : "Connect Frontend to Flask Backend",
+          bodyHtml: `
+            ${backendReady ? `
+              <div class="banner banner-teal mb-3">
+                <div class="banner-lead"><span>${ICONS.check}</span><div><strong>Connected to Flask API!</strong><br/>Endpoint: <code class="mono">${esc(curBase)}</code> · Version: <code class="mono">${esc(info.modelVersion)}</code></div></div>
+              </div>
+              <div class="parsed-item"><strong>Active Stack</strong><span>${esc((info.stack || []).join(" · "))}</span></div>
+              <div class="parsed-item"><strong>Document Extractors</strong><span>PDF: ${esc(info.extractors?.pdf || "PyMuPDF")} · DOCX: ${esc(info.extractors?.docx || "python-docx")} · TXT: UTF-8</span></div>
+            ` : `
+              <div class="banner banner-amber mb-3">
+                <div class="banner-lead"><span>${ICONS.info}</span><div>Currently running in <strong>Offline Demo Mode</strong> (no Flask server detected). Start <code>run.bat</code> (or <code>python app.py</code>) and open <code>http://127.0.0.1:5000</code>, or enter your running backend URL below.</div></div>
+              </div>
+            `}
+            <div class="form-group mt-3" style="margin-bottom:0;">
+              <label class="form-label" for="backend-url-input">Flask Backend URL</label>
+              <input id="backend-url-input" class="form-input mono" type="url" placeholder="http://127.0.0.1:5000" value="${esc(API.getBaseUrl() || "http://127.0.0.1:5000")}" />
+            </div>
+          `,
+          footHtml: `
+            ${API.getBaseUrl() ? `<button type="button" class="btn btn-ghost" data-action="disconnect-backend">Clear URL</button>` : ""}
+            <button type="button" class="btn btn-secondary" data-action="close-modal">Close</button>
+            <button type="button" class="btn btn-accent" data-action="connect-backend-url">Test &amp; Connect</button>
+          `
+        });
+        break;
+      }
+
+      case "connect-backend-url": {
+        const urlInput = ((document.getElementById("backend-url-input") || {}).value || "").trim().replace(/\/+$/, "");
+        if (!urlInput) { showToast("Enter a backend URL like http://127.0.0.1:5000", "amber"); return; }
+        API.probeBase(urlInput, 3000).then(async (info) => {
+          if (!info) {
+            showToast("Could not reach /api/health at " + urlInput + ". Make sure python app.py is running!", "rose");
+            return;
+          }
+          API.setBaseUrl(urlInput);
+          const fresh = await API.detectBackend();
+          backendReady = Boolean(fresh);
+          serverData = { parsed: null, match: null, queue: null, queueKey: "" };
+          closeModal();
+          showToast("Connected to Flask backend at " + urlInput + "!");
+          state.screen = "auth";
+          render();
+        });
+        break;
+      }
+
+      case "disconnect-backend":
+        API.setBaseUrl("");
+        backendReady = false;
+        serverData = { parsed: null, match: null, queue: null, queueKey: "" };
+        closeModal();
+        showToast("Switched back to Offline Demo mode.", "amber");
         render();
         break;
 
