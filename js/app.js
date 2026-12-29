@@ -8,9 +8,13 @@
   const { PROJECT_INFO, INITIAL_JOBS, SAMPLE_RESUMES, INITIAL_CANDIDATES, QUESTION_BANK, INITIAL_AUDIT_LOGS } = window.FairScreenData;
   const NLP = window.FairScreenNLP;
   const Charts = window.FairScreenCharts;
+  const API = window.FairScreenAPI || { isConnected: () => false, detectBackend: async () => null };
   const esc = NLP.escapeHtml;
 
   const STORAGE_KEY = "fairscreen_proto_state_v1";
+  let backendReady = false;
+  let mlBenchmark = null;
+  let mlBenchmarkLoading = false;
 
   /* Compact crisp inline SVG icon set (zero CDN dependency) */
   const ICONS = {
@@ -46,6 +50,9 @@
     return {
       screen: "auth", // "auth" | "app" | "public_about"
       authRole: "candidate",
+      authMode: "login", // "login" | "register" (used when live Flask backend connected)
+      authEmail: "candidate@fairscreen.demo",
+      authPassword: "",
       authName: "",
       authConsent: true,
       sessionRole: "candidate",
@@ -322,41 +329,75 @@
         <section class="auth-panel">
           <div class="auth-card">
             <div class="auth-card-head">
-              <span class="badge badge-navy mb-2">Role-Based Access Demo</span>
-              <h2>Enter FairScreen Workspace</h2>
-              <p>Choose your role to explore separate Candidate and Recruiter portals with consent-gated processing.</p>
+              <div class="flex items-center gap-2 flex-wrap mb-2">
+                <span class="badge badge-navy">Role-Based Access</span>
+                <span class="badge ${backendReady ? "badge-teal" : "badge-neutral"}">${backendReady ? "Live Backend · Flask + SQLite + ML" : "Offline Prototype Mode"}</span>
+              </div>
+              <h2>${backendReady && state.authMode === "register" ? "Create Candidate Account" : "Enter FairScreen Workspace"}</h2>
+              <p>${backendReady ? "Connected to Flask REST API with hashed passwords, SQLite persistence &amp; PyMuPDF/python-docx parsing." : "Choose your role to explore separate Candidate and Recruiter portals with consent-gated processing."}</p>
             </div>
 
-            <div class="role-grid" role="radiogroup" aria-label="Select access role">
-              <button type="button" class="role-card ${state.authRole === "candidate" ? "active" : ""}" data-action="select-auth-role" data-role="candidate">
-                <div class="role-card-icon">${ICONS.user}</div>
-                <strong>Candidate Portal</strong>
-                <span>Upload resume, inspect masking, check job-fit evidence &amp; practice interviews.</span>
-              </button>
-              <button type="button" class="role-card ${state.authRole === "recruiter" ? "active" : ""}" data-action="select-auth-role" data-role="recruiter">
-                <div class="role-card-icon">${ICONS.briefcase}</div>
-                <strong>Recruiter Dashboard</strong>
-                <span>Audit JD wording, adjust criteria weights, run fairness checks &amp; review queue.</span>
-              </button>
-            </div>
+            ${backendReady ? `
+              <div class="tabs mb-3" style="width:100%;">
+                <button type="button" class="tab-btn ${state.authMode !== "register" ? "active" : ""}" data-action="set-auth-mode" data-mode="login">Sign In</button>
+                <button type="button" class="tab-btn ${state.authMode === "register" ? "active" : ""}" data-action="set-auth-mode" data-mode="register">Register Candidate</button>
+              </div>
+            ` : `
+              <div class="role-grid" role="radiogroup" aria-label="Select access role">
+                <button type="button" class="role-card ${state.authRole === "candidate" ? "active" : ""}" data-action="select-auth-role" data-role="candidate">
+                  <div class="role-card-icon">${ICONS.user}</div>
+                  <strong>Candidate Portal</strong>
+                  <span>Upload resume, inspect masking, check job-fit evidence &amp; practice interviews.</span>
+                </button>
+                <button type="button" class="role-card ${state.authRole === "recruiter" ? "active" : ""}" data-action="select-auth-role" data-role="recruiter">
+                  <div class="role-card-icon">${ICONS.briefcase}</div>
+                  <strong>Recruiter Dashboard</strong>
+                  <span>Audit JD wording, adjust criteria weights, run fairness checks &amp; review queue.</span>
+                </button>
+              </div>
+            `}
 
-            <div class="form-group">
-              <label class="form-label" for="auth-name-input">
-                <span>Display Label <span class="text-muted" style="font-weight:400;">(optional for demo)</span></span>
-              </label>
-              <input id="auth-name-input" class="form-input" type="text" placeholder="${state.authRole === "candidate" ? "e.g., Campus Applicant (Demo)" : "e.g., HR Reviewer — IT Drive"}" value="${esc(state.authName)}" />
-            </div>
+            ${backendReady ? `
+              ${state.authMode === "register" ? `
+                <div class="form-group">
+                  <label class="form-label" for="auth-name-input">Full Name</label>
+                  <input id="auth-name-input" class="form-input" type="text" placeholder="e.g., Priya Verma" value="${esc(state.authName)}" />
+                </div>
+              ` : `
+                <div class="flex gap-2 mb-3 flex-wrap">
+                  <button type="button" class="btn btn-sm btn-secondary" data-action="fill-demo-creds" data-role="candidate">${ICONS.user} Demo Candidate</button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-action="fill-demo-creds" data-role="recruiter">${ICONS.briefcase} Demo Recruiter</button>
+                </div>
+              `}
+              <div class="form-group">
+                <label class="form-label" for="auth-email-input">Email</label>
+                <input id="auth-email-input" class="form-input" type="email" placeholder="you@college.edu" value="${esc(state.authEmail)}" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="auth-password-input">Password</label>
+                <input id="auth-password-input" class="form-input" type="password" placeholder="${state.authMode === "register" ? "Min 6 characters" : "Enter password"}" value="${esc(state.authPassword)}" />
+              </div>
+            ` : `
+              <div class="form-group">
+                <label class="form-label" for="auth-name-input">
+                  <span>Display Label <span class="text-muted" style="font-weight:400;">(optional for demo)</span></span>
+                </label>
+                <input id="auth-name-input" class="form-input" type="text" placeholder="${state.authRole === "candidate" ? "e.g., Campus Applicant (Demo)" : "e.g., HR Reviewer — IT Drive"}" value="${esc(state.authName)}" />
+              </div>
+            `}
 
             <label class="consent-box">
               <input type="checkbox" id="auth-consent-cb" ${state.authConsent ? "checked" : ""} />
               <span>
-                <strong>Informed Consent &amp; Data Notice:</strong> I understand this prototype processes synthetic or user-supplied text locally in the browser for job-related explainability only — no protected attributes are used to rank candidates.
+                <strong>Informed Consent &amp; Data Notice:</strong> I understand this system processes synthetic or user-supplied data for job-related explainability only — no protected attributes are used to rank candidates.
                 <a href="#" data-action="show-privacy-modal" style="font-weight:600;color:#0f766e;">Read processing notice</a>
               </span>
             </label>
 
-            <button type="button" class="btn btn-primary btn-lg btn-block" data-action="enter-workspace" ${!state.authConsent ? "disabled" : ""}>
-              Launch ${state.authRole === "candidate" ? "Candidate Portal" : "Recruiter Dashboard"} ${ICONS.arrowRight}
+            <button type="button" class="btn btn-primary btn-lg btn-block" data-action="${backendReady ? "submit-backend-auth" : "enter-workspace"}" ${!state.authConsent ? "disabled" : ""}>
+              ${backendReady
+                ? (state.authMode === "register" ? "Create Account &amp; Enter" : "Sign In to Workspace")
+                : `Launch ${state.authRole === "candidate" ? "Candidate Portal" : "Recruiter Dashboard"}`} ${ICONS.arrowRight}
             </button>
 
             <div class="auth-disclaimer">
@@ -365,7 +406,7 @@
             </div>
 
             <div class="auth-links">
-              <span class="text-xs text-muted mono">v: ${esc(PROJECT_INFO.modelVersion)}</span>
+              <span class="text-xs text-muted mono">v: ${esc(backendReady ? (API.getBackendInfo().modelVersion || PROJECT_INFO.modelVersion) : PROJECT_INFO.modelVersion)}</span>
               <a href="#" class="text-xs fw-600" data-action="open-public-about">View Architecture, Team &amp; References →</a>
             </div>
           </div>
@@ -1592,6 +1633,37 @@
             </div>
           </div>
         </div>
+
+        ${backendReady ? `
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>Baseline ML Classifier Evaluation (Slide 6 &amp; 11)</h3>
+                <p>${mlBenchmark ? esc(mlBenchmark.datasetNote) + " · Engine: " + esc(mlBenchmark.engine) : "Run Logistic Regression, SVM, and Random Forest comparison on job-relevant features only."}</p>
+              </div>
+              <button type="button" class="btn btn-sm btn-primary" data-action="run-ml-benchmark" ${mlBenchmarkLoading ? "disabled" : ""}>${ICONS.sparkle} ${mlBenchmarkLoading ? "Evaluating..." : mlBenchmark ? "Refresh Metrics" : "Run ML Benchmark"}</button>
+            </div>
+            ${mlBenchmark ? `
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Classifier</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1-Score</th><th>Status</th></tr></thead>
+                  <tbody>
+                    ${mlBenchmark.models.map((m) => `
+                      <tr>
+                        <td class="fw-600" style="color:var(--navy-900);">${esc(m.model)}</td>
+                        <td class="mono fw-700">${m.accuracy}%</td>
+                        <td class="mono">${m.precision}%</td>
+                        <td class="mono">${m.recall}%</td>
+                        <td class="mono fw-700" style="color:var(--teal-hover);">${m.f1}%</td>
+                        <td>${m.model === mlBenchmark.topModel ? `<span class="badge badge-teal">Top F1</span>` : `<span class="badge badge-neutral">Baseline</span>`}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="card-body text-sm text-muted">Click <strong>Run ML Benchmark</strong> to train and compare Logistic Regression, SVM, and Random Forest live via Flask backend (zero protected traits used).</div>`}
+          </div>
+        ` : ""}
       </div>
     `;
   }
@@ -2049,6 +2121,7 @@
             </div>
 
             <div class="topbar-right">
+              <span class="badge ${backendReady ? "badge-teal" : "badge-neutral"} hide-mobile" title="${backendReady ? "Connected to Flask + SQLite + PyMuPDF + python-docx" : "Running offline in browser"}">${backendReady ? "Live Backend" : "Offline Demo"}</span>
               <span class="status-dot-pill hide-mobile" title="Final decisions remain with human recruiters">
                 <span class="status-dot"></span> Decision Support Only
               </span>
@@ -2092,11 +2165,19 @@
     if (authName) {
       authName.addEventListener("input", (e) => { state.authName = e.target.value; });
     }
+    const authEmail = document.getElementById("auth-email-input");
+    if (authEmail) {
+      authEmail.addEventListener("input", (e) => { state.authEmail = e.target.value; });
+    }
+    const authPass = document.getElementById("auth-password-input");
+    if (authPass) {
+      authPass.addEventListener("input", (e) => { state.authPassword = e.target.value; });
+    }
     const authCb = document.getElementById("auth-consent-cb");
     if (authCb) {
       authCb.addEventListener("change", (e) => {
         state.authConsent = e.target.checked;
-        const enterBtn = document.querySelector('[data-action="enter-workspace"]');
+        const enterBtn = document.querySelector('[data-action="enter-workspace"], [data-action="submit-backend-auth"]');
         if (enterBtn) enterBtn.disabled = !state.authConsent;
       });
     }
@@ -2161,6 +2242,7 @@
       el.addEventListener("change", (e) => {
         state.activeJobId = e.target.value;
         state.jdEditDraft = null;
+        if (backendReady && state.sessionRole === "recruiter") API.updateSettings({ activeJobId: state.activeJobId, logChange: false }).catch(() => {});
         saveState();
         render();
       });
@@ -2174,6 +2256,7 @@
       });
       el.addEventListener("change", (e) => {
         state.threshold = Number(e.target.value);
+        if (backendReady && state.sessionRole === "recruiter") API.updateSettings({ threshold: state.threshold }).catch(() => {});
         saveState();
         render();
       });
@@ -2193,6 +2276,7 @@
       el.addEventListener("change", (e) => {
         const key = e.target.getAttribute("data-weight-key");
         state.weights[key] = Number(e.target.value);
+        if (backendReady && state.sessionRole === "recruiter") API.updateSettings({ weights: state.weights, logChange: false }).catch(() => {});
         saveState();
         render();
       });
@@ -2205,14 +2289,18 @@
     document.querySelectorAll('[data-action="change-scoring-mode"]').forEach((el) => {
       el.addEventListener("change", (e) => {
         state.scoringMode = e.target.value;
+        if (backendReady && state.sessionRole === "recruiter") API.updateSettings({ scoringMode: state.scoringMode }).catch(() => {});
         addAuditLog(state.userName, "Recruiter", "Scoring Mode Changed", state.activeJobId, `Switched scoring comparison mode to ${state.scoringMode}.`);
         render();
       });
     });
 
     document.querySelectorAll('[data-action="toggle-blind-mode"]').forEach((el) => {
-      el.addEventListener("change", (e) => {
+      el.addEventListener("change", async (e) => {
         state.blindMode = e.target.checked;
+        if (backendReady && state.sessionRole === "recruiter") {
+          try { await API.updateSettings({ blindMode: state.blindMode }); await hydrateFromBackend(); } catch (err) { showToast(err.message, "rose"); }
+        }
         addAuditLog(state.userName, "Recruiter", "Blind Mode Toggled", "Review Queue", `Blind identifier masking set to ${state.blindMode ? "ON" : "OFF"}.`);
         showToast(`Blind Mode turned ${state.blindMode ? "ON (identities masked)" : "OFF (identities visible)"}`);
         render();
@@ -2222,6 +2310,7 @@
     document.querySelectorAll('[data-action="toggle-consent"]').forEach((el) => {
       el.addEventListener("change", (e) => {
         state.consentGiven = e.target.checked;
+        if (backendReady && state.sessionRole === "candidate") API.updateConsent(state.consentGiven, state.retentionDays).catch(() => {});
         addAuditLog(state.userName, "Candidate", state.consentGiven ? "Consent Granted" : "Consent Withdrawn", "Candidate Profile", `Processing consent updated to ${state.consentGiven}.`);
         showToast(state.consentGiven ? "Consent granted." : "Consent withdrawn — uploads paused.", state.consentGiven ? "" : "amber");
         render();
@@ -2231,15 +2320,61 @@
     document.querySelectorAll('[data-action="change-retention"]').forEach((el) => {
       el.addEventListener("change", (e) => {
         state.retentionDays = Number(e.target.value);
+        if (backendReady && state.sessionRole === "candidate") API.updateConsent(state.consentGiven, state.retentionDays).catch(() => {});
         saveState();
         showToast(`File retention policy set to ${state.retentionDays} days.`);
       });
     });
   }
 
-  function handleResumeFile(file) {
+  async function hydrateFromBackend() {
+    if (!backendReady) return false;
+    try {
+      const data = await API.bootstrap();
+      state.sessionRole = data.user.role;
+      state.userName = data.user.display_name;
+      state.consentGiven = Boolean(data.user.consent_given);
+      state.retentionDays = Number(data.user.retention_days || 30);
+      state.jobs = data.jobs;
+      state.activeJobId = data.activeJobId;
+      state.weights = data.weights;
+      state.threshold = data.threshold;
+      state.scoringMode = data.scoringMode;
+      state.blindMode = Boolean(data.blindMode);
+
+      if (data.candidate) {
+        state.candidateFileName = data.candidate.fileName || "No file uploaded";
+        state.candidateRawText = data.candidate.rawText || "";
+        state.candidateAppeals = data.candidate.appeals || [];
+        state.practiceHistory = data.candidate.practiceHistory || {};
+      }
+      if (data.recruiter) {
+        state.candidates = data.recruiter.candidates || [];
+        state.auditLogs = data.recruiter.auditLogs || [];
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function handleResumeFile(file) {
     if (!state.consentGiven) {
       showToast("Please grant informed consent before uploading a resume.", "rose");
+      return;
+    }
+    if (backendReady) {
+      try {
+        showToast(`Extracting ${file.name} on backend...`);
+        const res = await API.uploadResume(file);
+        state.candidateFileName = res.fileName;
+        state.candidateRawText = res.rawText;
+        state.candidateFileTypeNote = `Extracted live on Flask server via ${res.extractor}. Stored with UUID filename & retention policy (${state.retentionDays} days).`;
+        showToast(`Parsed & masked via ${res.extractor}!`);
+        render();
+      } catch (err) {
+        showToast(err.message || "Upload failed.", "rose");
+      }
       return;
     }
     const ext = (file.name.split(".").pop() || "").toLowerCase();
@@ -2256,11 +2391,10 @@
       };
       reader.readAsText(file);
     } else {
-      /* Honest simulation for binary PDF/DOCX until backend PyMuPDF/python-docx is connected */
       state.candidateRawText = SAMPLE_RESUMES[1].text;
-      state.candidateFileTypeNote = `Selected "${file.name}" (${ext.toUpperCase()}). Real PDF/DOCX binary extraction runs via Python PyMuPDF / python-docx on the backend API. Showing a clearly labeled synthetic parsed resume below so you can test masking and matching now.`;
+      state.candidateFileTypeNote = `Selected "${file.name}" (${ext.toUpperCase()}). Real PDF/DOCX binary extraction runs via Python PyMuPDF / python-docx when started with run.bat / python app.py. Showing a clearly labeled synthetic parsed preview here.`;
       addAuditLog(state.userName, "Candidate", "Resume Uploaded (Proto)", file.name, `Binary ${ext.toUpperCase()} queued for PyMuPDF/python-docx backend; loaded synthetic preview.`);
-      showToast(`Loaded preview for ${file.name} (PDF/DOCX API simulated)`, "amber");
+      showToast(`Loaded preview for ${file.name} (offline mode)`, "amber");
       render();
     }
   }
@@ -2279,6 +2413,44 @@
       case "select-auth-role":
         state.authRole = target.getAttribute("data-role");
         render();
+        break;
+
+      case "set-auth-mode":
+        state.authMode = target.getAttribute("data-mode");
+        render();
+        break;
+
+      case "fill-demo-creds": {
+        const r = target.getAttribute("data-role");
+        state.authRole = r;
+        state.authEmail = r === "recruiter" ? "recruiter@fairscreen.demo" : "candidate@fairscreen.demo";
+        state.authPassword = r === "recruiter" ? "FairAdmin@2026" : "FairDemo@2026";
+        render();
+        showToast(`Filled ${r} demo credentials — click Sign In!`);
+        break;
+      }
+
+      case "submit-backend-auth":
+        (async () => {
+          if (!state.authConsent) { showToast("Consent confirmation is required.", "amber"); return; }
+          try {
+            if (state.authMode === "register") {
+              await API.register(state.authName || "Candidate User", state.authEmail, state.authPassword, true);
+              showToast("Account created in SQLite with hashed password!");
+            } else {
+              await API.login(state.authEmail, state.authPassword, true);
+              showToast("Signed in via Flask backend!");
+            }
+            const ok = await hydrateFromBackend();
+            if (ok) {
+              state.activeTab = state.sessionRole === "candidate" ? "cand-overview" : "rec-overview";
+              state.screen = "app";
+              render();
+            }
+          } catch (err) {
+            showToast(err.message || "Authentication failed.", "rose");
+          }
+        })();
         break;
 
       case "enter-workspace":
@@ -2327,6 +2499,19 @@
         break;
 
       case "quick-switch-role":
+        if (backendReady) {
+          API.logout().then(() => {
+            const nextRole = state.sessionRole === "candidate" ? "recruiter" : "candidate";
+            state.authRole = nextRole;
+            state.authEmail = nextRole === "recruiter" ? "recruiter@fairscreen.demo" : "candidate@fairscreen.demo";
+            state.authPassword = nextRole === "recruiter" ? "FairAdmin@2026" : "FairDemo@2026";
+            state.screen = "auth";
+            state.inspectedCandidateId = null;
+            showToast(`Pre-filled ${nextRole} demo login — click Sign In.`);
+            render();
+          });
+          break;
+        }
         state.sessionRole = state.sessionRole === "candidate" ? "recruiter" : "candidate";
         state.userName = state.sessionRole === "candidate" ? "Demo Student" : "HR Reviewer";
         state.activeTab = state.sessionRole === "candidate" ? "cand-overview" : "rec-overview";
@@ -2337,6 +2522,7 @@
         break;
 
       case "logout":
+        if (backendReady) API.logout();
         state.screen = "auth";
         state.inspectedCandidateId = null;
         saveState();
@@ -2363,6 +2549,7 @@
         state.candidateFileName = s.fileName;
         state.candidateRawText = s.text;
         state.candidateFileTypeNote = "";
+        if (backendReady) API.saveResumeText(s.fileName, s.text).catch(() => {});
         addAuditLog(state.userName, "Candidate", "Sample Resume Parsed", s.fileName, "Parsed synthetic sample and masked direct personal identifiers.");
         showToast(`Loaded & masked ${s.fileName}`);
         render();
@@ -2376,7 +2563,8 @@
         state.candidateRawText = box.value;
         state.candidateFileName = "pasted_resume_text.txt";
         state.candidateFileTypeNote = "";
-        addAuditLog(state.userName, "Candidate", "Resume Parsed & Masked", state.candidateFileName, "Pasted resume parsed locally; identifiers masked.");
+        if (backendReady) API.saveResumeText(state.candidateFileName, state.candidateRawText).catch(() => {});
+        addAuditLog(state.userName, "Candidate", "Resume Parsed & Masked", state.candidateFileName, "Pasted resume parsed; identifiers masked.");
         showToast("Resume parsed & identifiers masked!");
         render();
         break;
@@ -2384,6 +2572,7 @@
 
       case "regrant-consent":
         state.consentGiven = true;
+        if (backendReady) API.updateConsent(true, state.retentionDays).catch(() => {});
         addAuditLog(state.userName, "Candidate", "Consent Granted", "Candidate Profile", "Re-granted informed processing consent.");
         showToast("Consent restored.");
         render();
@@ -2393,8 +2582,9 @@
         state.candidateRawText = "";
         state.candidateFileName = "None";
         state.candidateFileTypeNote = "";
+        if (backendReady) API.deleteResume().catch(() => {});
         addAuditLog(state.userName, "Candidate", "Resume Data Deleted", "Candidate Storage", "Candidate manually exercised retention/deletion right.");
-        showToast("Stored resume deleted from prototype session.", "amber");
+        showToast("Stored resume deleted.", "amber");
         render();
         break;
 
@@ -2427,9 +2617,17 @@
         const sec = (document.getElementById("apl-section") || {}).value || "Skills";
         const msg = ((document.getElementById("apl-msg") || {}).value || "").trim();
         if (msg.length < 8) { showToast("Please describe the correction clearly.", "amber"); return; }
+        if (backendReady) {
+          API.submitAppeal(sec, msg).then((created) => {
+            state.candidateAppeals.unshift(created);
+            closeModal();
+            showToast(`Appeal ${created.id} saved to SQLite for human review.`);
+            render();
+          }).catch((err) => showToast(err.message, "rose"));
+          break;
+        }
         const apl = { id: "APL-" + (400 + state.candidateAppeals.length + 1), section: sec, message: msg, status: "Open", submittedAt: new Date().toISOString() };
         state.candidateAppeals.unshift(apl);
-        /* Also mirror into demo candidate CAND-1042 so recruiter view can showcase live flow */
         const demoCand = state.candidates.find((c) => c.id === "CAND-1042");
         if (demoCand) demoCand.appeals.unshift(Object.assign({}, apl));
         addAuditLog(state.userName, "Candidate", "Appeal Submitted", apl.id + " · " + sec, msg);
@@ -2465,6 +2663,15 @@
         if (!ans || ans.trim().length < 10) {
           showToast("Type a short answer first to receive rubric feedback.", "amber");
           return;
+        }
+        if (backendReady) {
+          API.evaluateAnswer(q.id, ans).then((resp) => {
+            state.practiceHistory[q.id] = { answer: ans, result: resp.result, savedAt: resp.savedAt };
+            state.practiceDraft = ans;
+            showToast(`Rubric checked & saved: ${resp.result.overall}% readiness score`);
+            render();
+          }).catch((err) => showToast(err.message, "rose"));
+          break;
         }
         const res = NLP.evaluatePracticeAnswer(q, ans);
         state.practiceHistory[q.id] = { answer: ans, result: res, savedAt: new Date().toISOString() };
@@ -2516,6 +2723,15 @@
         const job = getActiveJob();
         const area = document.getElementById("jd-editor-textarea");
         const nextText = area ? area.value : (state.jdEditDraft !== null ? state.jdEditDraft : job.description);
+        if (backendReady) {
+          API.updateJob(job.id, nextText).then(async (resp) => {
+            state.jdEditDraft = null;
+            await hydrateFromBackend();
+            showToast(`Saved ${job.title} JD to SQLite (Neutrality: ${resp.analysis.neutralityScore}%)`);
+            render();
+          }).catch((err) => showToast(err.message, "rose"));
+          break;
+        }
         job.description = nextText;
         state.jdEditDraft = null;
         const res = NLP.analyzeJobDescription(nextText, job.title);
@@ -2571,6 +2787,17 @@
           showToast("Title, required skills, and description are needed.", "amber");
           return;
         }
+        if (backendReady) {
+          API.createJob({ title, location: loc, requiredSkills: reqStr, preferredSkills: prefStr, description: desc })
+            .then(async () => {
+              state.jdEditDraft = null;
+              await hydrateFromBackend();
+              closeModal();
+              showToast(`Saved custom JD "${title}" to SQLite.`);
+              render();
+            }).catch((err) => showToast(err.message, "rose"));
+          break;
+        }
         const newJob = {
           id: "jd-" + Date.now(),
           title,
@@ -2594,6 +2821,7 @@
 
       case "reset-weights":
         state.weights = { skills: 45, projects: 25, experience: 15, education: 15 };
+        if (backendReady) API.updateSettings({ weights: state.weights }).catch(() => {});
         saveState();
         showToast("Scoring weights reset to defaults.");
         render();
@@ -2602,6 +2830,13 @@
       case "commit-weights-log": {
         const total = state.weights.skills + state.weights.projects + state.weights.experience + state.weights.education || 1;
         const summary = `Skills ${Math.round(state.weights.skills / total * 100)}%, Projects ${Math.round(state.weights.projects / total * 100)}%, Experience ${Math.round(state.weights.experience / total * 100)}%, Education ${Math.round(state.weights.education / total * 100)}%`;
+        if (backendReady) {
+          API.updateSettings({ weights: state.weights, logChange: true }).then(() => hydrateFromBackend()).then(() => {
+            showToast("Scoring criteria weights logged to SQLite.");
+            render();
+          }).catch((err) => showToast(err.message, "rose"));
+          break;
+        }
         addAuditLog(state.userName, "Recruiter", "Criteria Weights Logged", state.activeJobId, summary);
         showToast("Scoring criteria weights logged to Audit Trail.");
         break;
@@ -2609,8 +2844,25 @@
 
       case "set-scoring-mode":
         state.scoringMode = target.getAttribute("data-mode");
+        if (backendReady) API.updateSettings({ scoringMode: state.scoringMode }).catch(() => {});
         addAuditLog(state.userName, "Recruiter", "Scoring Mode Changed", state.activeJobId, `Fairness view switched to ${state.scoringMode}.`);
         render();
+        break;
+
+      case "run-ml-benchmark":
+        if (!backendReady) return;
+        mlBenchmarkLoading = true;
+        render();
+        API.getMlBenchmark().then((res) => {
+          mlBenchmark = res;
+          mlBenchmarkLoading = false;
+          showToast(`ML benchmark finished (${res.topModel})`);
+          render();
+        }).catch((err) => {
+          mlBenchmarkLoading = false;
+          showToast(err.message, "rose");
+          render();
+        });
         break;
 
       case "inspect-candidate":
@@ -2643,6 +2895,15 @@
 
       case "confirm-reveal-identity": {
         const cid = target.getAttribute("data-cid");
+        if (backendReady) {
+          API.revealIdentity(cid).then(async () => {
+            await hydrateFromBackend();
+            closeModal();
+            showToast(`Identity unmasked for ${cid} (logged in SQLite).`, "amber");
+            render();
+          }).catch((err) => showToast(err.message, "rose"));
+          break;
+        }
         const cand = state.candidates.find((c) => c.id === cid);
         if (cand) {
           cand.identityRevealed = true;
@@ -2657,6 +2918,14 @@
       case "resolve-appeal": {
         const cid = target.getAttribute("data-cid");
         const aid = target.getAttribute("data-aid");
+        if (backendReady) {
+          API.resolveAppeal(aid, "Human reviewer verified semantic equivalence appeal.").then(async () => {
+            await hydrateFromBackend();
+            showToast(`Appeal ${aid} marked Resolved.`);
+            render();
+          }).catch((err) => showToast(err.message, "rose"));
+          break;
+        }
         const cand = state.candidates.find((c) => c.id === cid);
         if (cand) {
           const apl = cand.appeals.find((a) => a.id === aid);
@@ -2674,6 +2943,14 @@
         const cid = target.getAttribute("data-cid");
         const dec = target.getAttribute("data-decision");
         const note = ((document.getElementById("override-note-input") || {}).value || "").trim();
+        if (backendReady) {
+          API.saveDecision(cid, dec, note).then(async (resp) => {
+            await hydrateFromBackend();
+            showToast(`${cid} updated to ${dec}${resp.isOverride ? " (Override Logged)" : ""}`);
+            render();
+          }).catch((err) => showToast(err.message, "amber"));
+          break;
+        }
         const cand = state.candidates.find((c) => c.id === cid);
         if (!cand) return;
 
@@ -2703,6 +2980,13 @@
       }
 
       case "record-fairness-signoff": {
+        if (backendReady) {
+          API.fairnessSignoff().then(() => hydrateFromBackend()).then(() => {
+            showToast("Fairness audit snapshot saved to SQLite.");
+            render();
+          }).catch((err) => showToast(err.message, "rose"));
+          break;
+        }
         const audit = NLP.computeFairnessAudit(getScoredCandidates(), state.threshold, state.scoringMode);
         addAuditLog(
           state.userName,
@@ -2716,6 +3000,13 @@
       }
 
       case "export-audit-csv": {
+        if (backendReady) {
+          API.exportAuditCsvText().then((csvText) => {
+            triggerDownload("fairscreen_audit_log.csv", csvText, "text/csv");
+            showToast("Audit log CSV downloaded from SQLite.");
+          }).catch((err) => showToast(err.message, "rose"));
+          break;
+        }
         const header = "LogID,Timestamp,Actor,Role,Action,Target,Details\n";
         const rows = state.auditLogs
           .map((l) => [l.id, l.timestamp, l.actor, l.role, l.action, l.target, l.details]
@@ -2727,6 +3018,13 @@
       }
 
       case "export-audit-json": {
+        if (backendReady) {
+          API.exportAuditJsonObj().then((payload) => {
+            triggerDownload("fairscreen_governance_report.json", JSON.stringify(payload, null, 2), "application/json");
+            showToast("Governance report JSON exported from SQLite.");
+          }).catch((err) => showToast(err.message, "rose"));
+          break;
+        }
         const payload = {
           project: PROJECT_INFO.title,
           modelVersion: PROJECT_INFO.modelVersion,
@@ -2755,6 +3053,19 @@
         break;
 
       case "confirm-reset-demo":
+        if (backendReady) {
+          API.resetDemo().then(async () => {
+            mlBenchmark = null;
+            await API.login("recruiter@fairscreen.demo", "FairAdmin@2026", true);
+            await hydrateFromBackend();
+            state.screen = "app";
+            state.activeTab = "rec-audit";
+            closeModal();
+            showToast("SQLite database reset to initial synthetic seed.");
+            render();
+          }).catch((err) => showToast(err.message, "rose"));
+          break;
+        }
         try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
         state = defaultState();
         state.screen = "app";
@@ -2798,6 +3109,20 @@
     }
   });
 
-  /* Initial boot */
+  /* Initial boot — auto-detect Flask backend, else stay cleanly in Offline Demo Mode */
   render();
+  (async () => {
+    const info = await API.detectBackend();
+    backendReady = Boolean(info);
+    if (backendReady) {
+      const ok = await hydrateFromBackend();
+      if (ok) {
+        state.activeTab = state.sessionRole === "candidate" ? "cand-overview" : "rec-overview";
+        state.screen = "app";
+      } else {
+        state.screen = "auth";
+      }
+      render();
+    }
+  })();
 })();
