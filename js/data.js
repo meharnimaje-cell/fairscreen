@@ -39,22 +39,22 @@
       { step: "Step 7", title: "Interview Readiness", desc: "Generate role-specific practice questions and skill-gap suggestions." }
     ],
     modules: [
-      { name: "Module 1 – User & Access Management", activities: "Login, roles, consent and secure file upload", week: "Week 1", status: "Frontend Ready" },
-      { name: "Module 2 – Resume Parsing", activities: "Extract and structure resume information", week: "Week 2", status: "Interactive Demo" },
-      { name: "Module 3 – Job Description Analysis", activities: "Identify required skills and qualifications", week: "Week 3", status: "Interactive Demo" },
-      { name: "Module 4 – Matching & Explainability", activities: "Calculate job-related match and show evidence", week: "Week 4", status: "Interactive Demo" },
-      { name: "Module 5 – Fairness Audit", activities: "Evaluate aggregate outcomes and generate alerts", week: "Week 5", status: "Interactive Demo" },
-      { name: "Module 6 – Interview Readiness", activities: "Skill-gap report and practice questions", week: "Week 6", status: "Interactive Demo" },
-      { name: "Module 7 – Testing & Documentation", activities: "Functional, usability, privacy and fairness checks", week: "Week 7", status: "Ongoing" }
+      { name: "Module 1 – User & Access Management", activities: "Hashed login, RBAC roles, consent and secure PDF/DOCX upload", week: "Week 1", status: "Completed" },
+      { name: "Module 2 – Resume Parsing", activities: "PyMuPDF/python-docx extraction, sections & PII masking", week: "Week 2", status: "Completed" },
+      { name: "Module 3 – Job Description Analysis", activities: "Skill extraction, biased-wording check & CRUD", week: "Week 3", status: "Completed" },
+      { name: "Module 4 – Matching & Explainability", activities: "TF-IDF cosine + semantic mapping & evidence snippets", week: "Week 4", status: "Completed" },
+      { name: "Module 5 – Fairness Audit", activities: "Aggregate DPD, DIR, EOD metrics, alerts & ML baselines", week: "Week 5", status: "Completed" },
+      { name: "Module 6 – Interview Readiness", activities: "Skill-gap report, questions & persisted STAR rubric", week: "Week 6", status: "Completed" },
+      { name: "Module 7 – Testing & Documentation", activities: "Automated pytest suite, report, ER diagram & Viva guide", week: "Week 7", status: "Completed" }
     ],
     stack: [
-      { layer: "Frontend (Active Demo)", tech: "HTML5, CSS3, JavaScript (ES6) — responsive zero-build UI; React-ready component design", note: "Implemented here" },
-      { layer: "Backend API (Planned)", tech: "Python with Flask or Django for APIs and application logic", note: "Integration ready" },
-      { layer: "NLP Engine (Planned)", tech: "spaCy / NLTK for text processing; sentence-transformers for semantic matching", note: "Client sim active" },
-      { layer: "Machine Learning", tech: "scikit-learn for baseline classifiers (LogReg, SVM, Random Forest) & evaluation", note: "Planned backend" },
-      { layer: "Database", tech: "SQLite for prototype development; PostgreSQL for larger deployment", note: "localStorage demo" },
-      { layer: "Document Processing", tech: "PyMuPDF / python-docx for PDF and DOCX text extraction", note: "TXT live + PDF/DOCX sim" },
-      { layer: "Security", tech: "Password hashing, role-based access, encrypted transfer, access logs & retention policy", note: "RBAC + logs in UI" }
+      { layer: "Frontend (Dual-Mode SPA)", tech: "HTML5, CSS3, JavaScript (ES6) — auto-connects to Flask API or runs Offline Demo", note: "Implemented" },
+      { layer: "Backend REST API", tech: "Python 3.12 with Flask (25+ endpoints, CORS, security headers)", note: "Implemented" },
+      { layer: "NLP & Semantic Engine", tech: "TF-IDF + Cosine Similarity + Semantic Synonym Map (spaCy/SBERT upgrade-ready)", note: "Implemented" },
+      { layer: "Machine Learning Baselines", tech: "Logistic Regression, SVM & Random Forest (scikit-learn + NumPy fallback)", note: "Implemented" },
+      { layer: "Database & Persistence", tech: "SQLite (parameterized queries, audit logs, retention cleanup); PostgreSQL-ready", note: "Implemented" },
+      { layer: "Document Processing", tech: "PyMuPDF (pymupdf) & python-docx for real binary PDF/DOCX extraction", note: "Implemented" },
+      { layer: "Security & Governance", tech: "Werkzeug password hashing, RBAC tokens, HttpOnly cookies, server-side Blind Mode", note: "Implemented" }
     ],
     references: [
       {
